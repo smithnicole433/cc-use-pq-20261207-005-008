@@ -4,6 +4,7 @@ import { Reports } from './reports.js';
 import { Dispatch } from '../exchange/dispatch.js';
 import { Intake } from '../exchange/intake.js';
 import { reconcile } from './reconcile.js';
+import { RecoveryCoordinator } from './recovery.js';
 import { referralView } from './case-view.js';
 import { shape, validateIdentity, publicCard, hash, id, int } from '../exchange/wire.js';
 
@@ -16,6 +17,7 @@ export class ExchangeDesk {
     this.reports = new Reports(this.db, identity.institution);
     this.dispatch = new Dispatch(this.db, this.identity, this.authority, this.reports);
     this.intake = new Intake(this.db, this.identity, this.authority, this.reports);
+    this.recovery = new RecoveryCoordinator(this.db, this.identity, this.authority, this.reports);
   }
 
   close() {
@@ -86,11 +88,65 @@ export class ExchangeDesk {
       }
       const stopped = this.dispatch.expire(peer, now, limit);
       const receipts = this.intake.expire(peer, now, limit);
-      return event(peer ?? this.identity.institution, { stopped, receipts }, {
+      const recoveryStopped = this.recovery.expire(peer, now, limit);
+      return event(peer ?? this.identity.institution, { stopped, receipts, recoveryStopped }, {
         stopped,
+        recoveryStopped,
         closed: receipts.map(({ message, packetHash }) => ({ message, packetHash })),
       });
     });
+  }
+
+  recoveryOpen(input) {
+    return this.change('recovery-evidence-open', (now) => this.recovery.openEvidence(input, now));
+  }
+
+  recoveryAnswer(document) {
+    return this.change('recovery-evidence-answer', (now) => this.recovery.answerEvidence(document, now));
+  }
+
+  recoveryApplyEvidence(document) {
+    return this.change('recovery-evidence-apply', (now) => this.recovery.applyEvidence(document, now));
+  }
+
+  recoveryClaim(input) {
+    return this.change('recovery-claim-open', (now) => this.recovery.openClaim(input, now));
+  }
+
+  recoveryProcess(document) {
+    return this.change('recovery-claim-process', (now) => this.recovery.processClaim(document, now));
+  }
+
+  recoveryClaimResult(document) {
+    return this.change('recovery-claim-result', (now) => this.recovery.applyClaimResult(document, now));
+  }
+
+  recoveryOffer(input) {
+    return this.change('recovery-offer', (now) => this.recovery.offerRecovery(input, now));
+  }
+
+  recoveryReceive(packet) {
+    return this.change('recovery-receive', (now) => this.recovery.receiveRecovery(packet, now));
+  }
+
+  recoveryRetry(input) {
+    return this.change('recovery-retry', (now) => this.recovery.retryRecovery(input, now));
+  }
+
+  recoveryAcknowledge(receipt) {
+    return this.change('recovery-receipt', (now) => this.recovery.acknowledgeRecovery(receipt, now));
+  }
+
+  recoveryList(query = {}) {
+    return this.db.read(() => this.recovery.listRecovery(query));
+  }
+
+  recoveryItems(input) {
+    return this.db.read(() => this.recovery.recoveryItems(input));
+  }
+
+  recoveryDetail(input) {
+    return this.db.read(() => this.recovery.recoveryDetail(input));
   }
 
   acknowledge(receipt) {

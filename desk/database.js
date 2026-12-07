@@ -88,11 +88,63 @@ CREATE TABLE IF NOT EXISTS received_reports (
     received_at INTEGER NOT NULL,
     source_message TEXT NOT NULL,
     grant_id TEXT NOT NULL,
-    PRIMARY KEY(peer, report, version),
-    FOREIGN KEY(peer, source_message) REFERENCES incoming(peer, message)
-        DEFERRABLE INITIALLY DEFERRED
+    PRIMARY KEY(peer, report, version)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS received_referral ON received_reports(referral, peer, report, version);
+CREATE TABLE IF NOT EXISTS recovery_sessions (
+    request_id TEXT PRIMARY KEY,
+    direction TEXT NOT NULL CHECK(direction IN ('out','in')),
+    peer TEXT NOT NULL REFERENCES peers(institution),
+    referral TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    grant_id TEXT,
+    purpose TEXT,
+    request TEXT,
+    evidence TEXT,
+    claim TEXT,
+    result TEXT,
+    created INTEGER NOT NULL,
+    updated INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS recovery_items (
+    request_id TEXT NOT NULL REFERENCES recovery_sessions(request_id),
+    report TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    item_state TEXT NOT NULL CHECK(item_state IN
+      ('MISSING','INTACT','CONFLICT','CLAIMED','SHIPPED','APPLIED','ALREADY_CURRENT','DEFERRED','REJECTED')),
+    reason TEXT NOT NULL,
+    report_hash TEXT,
+    original_message TEXT,
+    original_packet_hash TEXT,
+    original_outcome TEXT,
+    delivered_at INTEGER,
+    source_message TEXT,
+    evidence TEXT,
+    PRIMARY KEY(request_id, report, version)
+) STRICT;
+CREATE TABLE IF NOT EXISTS recovery_shipments (
+    message TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL REFERENCES recovery_sessions(request_id),
+    peer TEXT NOT NULL REFERENCES peers(institution),
+    direction TEXT NOT NULL CHECK(direction IN ('out','in')),
+    grant_id TEXT NOT NULL,
+    report TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    packet TEXT NOT NULL,
+    packet_hash TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    expires INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('READY','OFFERED','STOPPED','DELIVERED','REJECTED','DEFERRED')),
+    offer_count INTEGER NOT NULL DEFAULT 0,
+    offered_at INTEGER,
+    receipt TEXT,
+    receipt_at INTEGER,
+    stop_reason TEXT,
+    original_message TEXT NOT NULL,
+    original_packet_hash TEXT NOT NULL,
+    UNIQUE(request_id, report, version)
+) STRICT;
+CREATE INDEX IF NOT EXISTS recovery_shipments_peer ON recovery_shipments(peer, state, request_id);
 CREATE TABLE IF NOT EXISTS audit (
     number INTEGER PRIMARY KEY,
     time INTEGER NOT NULL,

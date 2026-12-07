@@ -30,6 +30,19 @@ const methods = new Map([
   ['audit', ['audit', 'optional']],
   ['expire', ['expire', 'optional']],
   ['verify', ['verify', 'none']],
+  ['recovery-open', ['recoveryOpen', 'required']],
+  ['recovery-answer', ['recoveryAnswer', 'required']],
+  ['recovery-evidence', ['recoveryApplyEvidence', 'required']],
+  ['recovery-claim', ['recoveryClaim', 'required']],
+  ['recovery-process', ['recoveryProcess', 'required']],
+  ['recovery-result', ['recoveryClaimResult', 'required']],
+  ['recovery-offer', ['recoveryOffer', 'required']],
+  ['recovery-receive', ['recoveryReceive', 'required']],
+  ['recovery-retry', ['recoveryRetry', 'required']],
+  ['recovery-ack', ['recoveryAcknowledge', 'required']],
+  ['recovery-list', ['recoveryList', 'optional']],
+  ['recovery-items', ['recoveryItems', 'required']],
+  ['recovery-detail', ['recoveryDetail', 'required']],
 ]);
 
 function help() {

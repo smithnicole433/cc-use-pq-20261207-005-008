@@ -9,6 +9,7 @@
     npm test
     npm run build
     npm run demo
+    npm run recovery-demo
     node bin/desk.js --help
 
 演示启动两个独立 SQLite 账本，补充报告先抵达时接收方签发暂存回执；重开账本后接收前序，再重审补充报告并签发正式回执。发送侧核对回执后才标记送达。演示同时验证原密文重复来件及两端的审计一致性。
@@ -43,11 +44,28 @@ retry 以 peer 和 message 重审待处理密文。必须重新判断本地许�
 
 回执格式 referral-receipt/1，包含 body 与 signature。body 字段为 from、to、message、packetHash、outcome、reason 和 time，签名覆盖协议和正文。outcome 为 APPLIED、ALREADY_CURRENT、DEFERRED 或 REJECTED。ack 接收回执对象并校验签名、身份、送件摘要和是否确有取件记录。暂存回执可被正式回执接替，原终局不可改写；重复回执返回原结果，较旧的暂存回执也不能将终局退回。
 
+## 灾后有范围限制的对账与补送
+
+接收医院从旧备份恢复后，可在不交换完整病例列表的前提下，与发送实验室办理一次仅限指定转诊的对账和补送。整套流程使用独立的签名凭据和独立数据表，不改动正常送件、收件与回执，恢复期间不相关病例照常收发。
+
+凭据沿用规范 JSON 与 Ed25519 签名，共三类协议：医院签名的 `recovery-evidence-request/1`、实验室签名的 `recovery-evidence/1` 与 `recovery-claim-result/1`、医院签名的 `recovery-claim/1`。补送密文仍是 `referral-envelope/1`，正文在原 `grantId`、`purpose`、`report` 之外增加 `recovery` 来源段，内含对账编号、原送件标识、原密封件摘要和医院原签正式回执。恢复密封件不能从普通 receive 入口办理，普通密封件也不含 recovery 段，两类通道彼此隔离。
+
+办理顺序与约束：
+
+1. **对账请求（recovery-open / recovery-answer）**：医院只给出 peer、referral、subject。实验室仅返回该转诊范围内、可由本地已签正式回执证明的旧递送事实（原送件标识、原密封件摘要、报告摘要、当时的 APPLIED/ALREADY_CURRENT 回执）；未正式送达的只给状态，不含任何凭据。其他转诊的病例不会出现。
+2. **本地核对（recovery-evidence）**：医院把证据与本地 `received_reports` 逐条比对，区分为 MISSING（缺正文）、INTACT（完好，摘要一致）、CONFLICT（摘要冲突）、NOT_DELIVERED（无正式递送事实）。医院只能对 MISSING 条目发起补领；把 INTACT 放入补领在本地即被拒。
+3. **补领声明（recovery-claim / recovery-process）**：医院用现行有效的接收许可，对确有缺失的条目签名声明，并携带旧送件标识与摘要。实验室逐条核验旧回执、请求范围与现行发送授权：证据对不上为 EVIDENCE_MISMATCH，原始送件或签发报告找不到为 SOURCE_MISSING，许可撤回、超窗、超额或范围不符给出相应原因，均明确拒绝并保留原递送事实；通过的条目才消耗一次发送额度并生成恢复密封件。
+4. **恢复寄送与收取（recovery-offer / recovery-receive / recovery-retry / recovery-ack）**：医院再次核验随件原签回执、来源摘要、会话范围与现行接收许可。完好报告即使被补送，也以 RECOVERY_SCOPE 终局拒绝，不会成为新的临床收件。修订判断复用同一条报告修订链：缺前序时 DEFERRED 保留原密文，补齐前序后重审；链摘要不符 REPORT_CHAIN 终局拒绝，后到版本不会形成虚假连续。
+5. **三类事实区分与可查（recovery-list / recovery-items / recovery-detail）**：实验室区分原正式递送（outgoing 中的原送件与原回执）、新的恢复寄送（recovery_shipments）以及医院确已恢复存续（DELIVERED 恢复回执）。医院确认后可用 recovery-detail 核对同一原件摘要、原签回执，并保留本次补领凭据。恢复送件到期由 expire 独立清理，不影响正常送件。
+
+恢复数据保存在 `recovery_sessions`、`recovery_items`、`recovery_shipments` 三张表中，全部写入纳入同一审计链。`npm run recovery-demo` 用合成资料和本地数据库备份演示缺失版本、完好报告、有旧回执但无现行授权三类可查结果。
+
 ## 查询与校验
 
 - outgoing 与 incoming 可按 peer 查询，可对送件筛 state 或对收件筛 deferred，limit 默认 100。
 - outgoing-detail 按 message、incoming-detail 按 peer 与 message 返回状态及目前的已签回执。
 - report 按 peer、report 查询已正式收取的当前版本，可指定 version 核查历史。timeline 按 referral 查询签发版本列表，添加 peer 后查看该对端的本地接收历史。
 - referral 以 referral 和 peer 给出该转诊与对端相关的许可、当前报告摘要与发送状态，视图只含必要的办理索引及状态。
-- audit 支持 after 和 limit 分页。verify 核对审计链、SQLite 引用、送件签名、待重审密封件、回执、报告修订链及许可额度。
+- recovery-list 查看恢复会话与恢复送件，recovery-items 按对账编号查看逐条结论，recovery-detail 按恢复送件 message 查看状态、本次回执及原件、原签回执等来源凭据。
+- audit 支持 after 和 limit 分页。verify 核对审计链、SQLite 引用、送件签名、待重审密封件、回执、报告修订链、许可额度以及灾后恢复会话、条目与恢复送件的签名和引用。
 - SQLite 使用 WAL、外键与同步提交。写事务获取写锁并验证本地办理时钟不倒退。独立单位的数据库绑定既定公钥卡。对历史数据的验证依赖本地可信存储和受保护的备份，摘要链用于查出损坏和可核查的不一致。

@@ -141,6 +141,14 @@ export function validateIdentity(input) {
 
 const envelopeProtocol = 'referral-envelope/1';
 const receiptProtocol = 'referral-receipt/1';
+export const recoveryProtocols = {
+  request: 'recovery-evidence-request/1',
+  evidence: 'recovery-evidence/1',
+  claim: 'recovery-claim/1',
+  result: 'recovery-claim-result/1',
+};
+export const recoveryItemLimit = 100;
+export const recoveryEvidenceLimit = 1000;
 
 function signed(protocol, data, key) {
   return sign(null, Buffer.from(canonical([protocol, data])), loadKey(key, 'ed25519', true)).toString('base64');
@@ -262,4 +270,16 @@ export function checkReceipt(receipt, sender, receiver) {
   ensure(body.from === sender.institution && body.to === receiver.institution, 'ROUTE', '回执机构绑定不符');
   authentic(receiptProtocol, body, receipt.signature, sender.signPublic);
   return body;
+}
+
+export function signDocument(protocol, body, identity) {
+  return { protocol, body, signature: signed(protocol, body, identity.signPrivate) };
+}
+
+export function verifyDocument(document, protocol, signer) {
+  shape(document, ['protocol', 'body', 'signature']);
+  ensure(document.protocol === protocol, 'FORMAT', '无法识别灾后对账凭据版本');
+  base64(document.signature, 64);
+  authentic(protocol, document.body, document.signature, signer.signPublic);
+  return document.body;
 }
